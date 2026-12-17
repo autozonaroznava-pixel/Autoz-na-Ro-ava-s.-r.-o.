@@ -80,16 +80,30 @@ const KEY="sb_publishable_y0uhANh_gyBX2LKWMr0Y8w_YOt7Ozji";
 const db=supabase.createClient(URL,KEY);
 let user=null,role=null;
 
+
 async function login(){
  const email=document.getElementById('email').value.trim();
  const password=document.getElementById('password').value;
  const msg=document.getElementById('loginmsg');
+
  msg.textContent="Prihlasujem...";
- const {data,error}=await db.auth.signInWithPassword({email,password});
- if(error){msg.textContent="Chyba: "+error.message;return}
- user=data.user;
- await startApp();
+
+ try {
+   const {data,error}=await db.auth.signInWithPassword({email,password});
+
+   if(error){
+     msg.textContent="Chyba: "+error.message;
+     return;
+   }
+
+   user=data.user;
+   await startApp();
+
+ } catch(e) {
+   msg.textContent="Chyba aplikácie: "+e.message;
+ }
 }
+
 async function startApp(){
  const {data:p,error}=await db.from('profiles').select('*').eq('id',user.id).single();
  if(error||!p){alert("Používateľ nemá vytvorený profil.");await logout();return}
