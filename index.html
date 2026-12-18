@@ -6,27 +6,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10151d">
 <title>Autozóna manager</title>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#10151d;color:#f2f5f8;font:15px Arial,sans-serif}
 header{padding:18px;background:#1a2330;border-bottom:1px solid #344254}
 h1{font-size:21px;margin:0}
-main{max-width:700px;margin:auto;padding:16px}
+main{max-width:760px;margin:auto;padding:16px}
 .card{background:#1a2330;border:1px solid #344254;border-radius:14px;padding:15px;margin:12px 0}
 input,select,textarea,button{width:100%;padding:12px;margin:6px 0;border-radius:9px;border:1px solid #344254;background:#111a25;color:white;font-size:15px}
+textarea{min-height:85px;resize:vertical}
 button{background:#263b53;cursor:pointer}
-.primary{background:#42c99a;color:#08251c;font-weight:bold;border:0}
-label{color:#aab8c8;font-size:13px}
+button.primary{background:#42c99a;color:#08251c;font-weight:bold;border:0}
+button.danger{background:#713c43}
+label{color:#aab8c8;font-size:13px;display:block;margin-top:8px}
 small,.muted{color:#9eacbd}
 .hidden{display:none!important}
 .job{border-bottom:1px solid #344254;padding:12px 0}
+.job button{margin-top:10px}
 .tag{color:#42c99a}
+.record{background:#111a25;border-radius:10px;padding:12px;margin:10px 0}
+.row{display:flex;gap:8px}
+.row button{flex:1}
+.back{background:#344254}
 </style>
 </head>
-
 <body>
 <header>
 <h1>🔧 Autozóna manager</h1>
@@ -34,15 +38,12 @@ small,.muted{color:#9eacbd}
 </header>
 
 <main>
-
 <section id="login" class="card">
 <h2>Prihlásenie</h2>
 <label>E-mail</label>
 <input id="email" type="email" placeholder="Tvoj e-mail" autocomplete="username">
-
 <label>Heslo</label>
 <input id="password" type="password" placeholder="Heslo" autocomplete="current-password">
-
 <button class="primary" onclick="login()">Prihlásiť sa</button>
 <p id="loginmsg" class="muted"></p>
 </section>
@@ -56,19 +57,14 @@ small,.muted{color:#9eacbd}
 <section id="owner" class="hidden">
 <div class="card">
 <h2>Nová zákazka</h2>
-
 <label>Zákazník</label>
 <input id="customer" placeholder="Meno zákazníka">
-
 <label>Telefón</label>
 <input id="phone" placeholder="Telefón">
-
 <label>EČV</label>
 <input id="plate" placeholder="EČV">
-
 <label>Značka a model</label>
 <input id="car" placeholder="Napr. Škoda Octavia">
-
 <label>Druh opravy</label>
 <select id="kind">
 <option>Mechanická oprava</option>
@@ -78,27 +74,32 @@ small,.muted{color:#9eacbd}
 <option>Brzdy</option>
 <option>Iné</option>
 </select>
-
 <label>Prideliť mechanika</label>
 <select id="mechanic"></select>
-
 <label>Odhad ceny (€)</label>
 <input id="price" type="number" step="0.01">
-
 <label>Popis opravy</label>
 <textarea id="description"></textarea>
-
 <button class="primary" onclick="createJob()">Vytvoriť zákazku</button>
 <p id="createmsg" class="muted"></p>
 </div>
 </section>
 
+<section id="listSection">
 <div class="card">
 <h2>Moje zákazky</h2>
-<div id="jobs">Zatiaľ nenačítané.</div>
+<div id="jobs">Načítavam...</div>
 </div>
 </section>
 
+<section id="detailSection" class="hidden">
+<div class="card">
+<button class="back" onclick="closeDetail()">← Späť na zákazky</button>
+<h2>Detail zákazky</h2>
+<div id="jobDetail"></div>
+</div>
+</section>
+</section>
 </main>
 
 <script>
@@ -108,122 +109,123 @@ const SUPABASE_KEY = "sb_publishable_y0uhANh_gyBX2LKWMr0Y8w_YOt7Ozji";
 let db = null;
 let user = null;
 let role = null;
+let currentJob = null;
+let currentRecords = [];
 
-function showLoginMessage(message){
-  document.getElementById("loginmsg").textContent = message;
+const $ = id => document.getElementById(id);
+
+function el(tag, text, className){
+  const node = document.createElement(tag);
+  if(text !== undefined) node.textContent = text;
+  if(className) node.className = className;
+  return node;
+}
+
+function field(parent, labelText, value, type="text"){
+  const label = el("label", labelText);
+  const input = document.createElement(type === "textarea" ? "textarea" : "input");
+  if(type !== "textarea") input.type = type;
+  input.value = value ?? "";
+  parent.append(label,input);
+  return input;
+}
+
+function message(id,text){
+  $(id).textContent = text;
 }
 
 async function login(){
-  const email = document.getElementById("email").value.trim();
-  const password = document.getElementById("password").value;
-
-  showLoginMessage("Prihlasujem...");
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  message("loginmsg","Prihlasujem...");
 
   if(!email || !password){
-    showLoginMessage("Zadaj e-mail a heslo.");
+    message("loginmsg","Zadaj e-mail a heslo.");
     return;
   }
 
   try{
-    const {data,error} = await db.auth.signInWithPassword({
-      email: email,
-      password: password
-    });
-
+    const {data,error} = await db.auth.signInWithPassword({email,password});
     if(error){
-      showLoginMessage("Chyba prihlásenia: " + error.message);
+      message("loginmsg","Chyba prihlásenia: "+error.message);
       return;
     }
-
     user = data.user;
     await startApp();
-
   }catch(e){
-    showLoginMessage("Chyba aplikácie: " + e.message);
+    message("loginmsg","Chyba: "+e.message);
   }
 }
 
 async function startApp(){
-  try{
-    const {data:p,error} = await db
-      .from("profiles")
-      .select("id,role,display_name")
-      .eq("id",user.id)
-      .single();
+  const {data:p,error} = await db.from("profiles")
+    .select("id,role,display_name")
+    .eq("id",user.id)
+    .single();
 
-    if(error || !p){
-      showLoginMessage("Profil používateľa sa nenašiel: " + (error?.message || ""));
-      await db.auth.signOut();
-      user = null;
-      return;
-    }
-
-    role = p.role;
-
-    if(role !== "owner" && role !== "mechanic"){
-      showLoginMessage("Používateľ nemá platnú rolu.");
-      await db.auth.signOut();
-      user = null;
-      return;
-    }
-
-    document.getElementById("login").classList.add("hidden");
-    document.getElementById("app").classList.remove("hidden");
-
-    document.getElementById("welcome").textContent =
-      "Prihlásený: " + (p.display_name || user.email) + " (" + role + ")";
-
-    document.getElementById("owner").classList.toggle("hidden",role !== "owner");
-
-    if(role === "owner"){
-      await loadMechanics();
-    }
-
-    await loadJobs();
-
-  }catch(e){
-    showLoginMessage("Chyba načítania profilu: " + e.message);
+  if(error || !p){
+    message("loginmsg","Profil používateľa sa nenašiel.");
+    await db.auth.signOut();
+    user = null;
+    return;
   }
+
+  role = p.role;
+  if(role !== "owner" && role !== "mechanic"){
+    message("loginmsg","Neplatná používateľská rola.");
+    await db.auth.signOut();
+    user = null;
+    return;
+  }
+
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("owner").classList.toggle("hidden",role !== "owner");
+  $("welcome").textContent =
+    "Prihlásený: "+(p.display_name || user.email)+" ("+
+    (role === "owner" ? "Majiteľ" : "Mechanik")+")";
+
+  if(role === "owner") await loadMechanics();
+  await loadJobs();
 }
 
 async function logout(){
   await db.auth.signOut();
   user = null;
   role = null;
-
-  document.getElementById("app").classList.add("hidden");
-  document.getElementById("login").classList.remove("hidden");
-  showLoginMessage("Bol si odhlásený.");
+  currentJob = null;
+  $("app").classList.add("hidden");
+  $("detailSection").classList.add("hidden");
+  $("listSection").classList.remove("hidden");
+  $("login").classList.remove("hidden");
+  message("loginmsg","Bol si odhlásený.");
 }
 
 async function loadMechanics(){
-  const s = document.getElementById("mechanic");
-  s.innerHTML = "";
+  const select = $("mechanic");
+  select.replaceChildren();
 
-  const {data,error} = await db
-    .from("profiles")
+  const {data,error} = await db.from("profiles")
     .select("id,display_name")
     .eq("role","mechanic");
 
   if(error){
-    document.getElementById("createmsg").textContent =
-      "Chyba načítania mechanikov: " + error.message;
+    message("createmsg","Chyba načítania mechanikov: "+error.message);
     return;
   }
 
   (data || []).forEach(m=>{
-    const o = document.createElement("option");
-    o.value = m.id;
-    o.textContent = m.display_name || "Mechanik";
-    s.appendChild(o);
+    const option = el("option",m.display_name || "Mechanik");
+    option.value = m.id;
+    select.append(option);
   });
 }
 
 async function createJob(){
-  const msg = document.getElementById("createmsg");
-  const customer = document.getElementById("customer").value.trim();
+  const msg = $("createmsg");
+  const customerName = $("customer").value.trim();
 
-  if(!customer){
+  if(!customerName){
     msg.textContent = "Zadaj meno zákazníka.";
     return;
   }
@@ -232,154 +234,377 @@ async function createJob(){
 
   try{
     const c = await db.from("customers").insert({
-      name: customer,
-      phone: document.getElementById("phone").value
+      name:customerName,
+      phone:$("phone").value.trim() || null
     }).select().single();
 
     if(c.error){
-      msg.textContent = "Chyba zákazníka: " + c.error.message;
+      msg.textContent = "Chyba zákazníka: "+c.error.message;
       return;
     }
 
     let vehicleId = null;
-    const plate = document.getElementById("plate").value.trim();
-    const car = document.getElementById("car").value.trim();
+    const plate = $("plate").value.trim();
+    const car = $("car").value.trim();
 
     if(plate || car){
       const v = await db.from("vehicles").insert({
-        customer_id: c.data.id,
-        plate: plate || null,
-        brand: car || null
+        customer_id:c.data.id,
+        plate:plate || null,
+        brand:car || null
       }).select().single();
 
       if(v.error){
-        msg.textContent = "Chyba vozidla: " + v.error.message;
+        msg.textContent = "Chyba vozidla: "+v.error.message;
         return;
       }
-
       vehicleId = v.data.id;
     }
 
-    const mechanicSelect = document.getElementById("mechanic");
+    const mechanicSelect = $("mechanic");
     const mechanicId = mechanicSelect.value || null;
     const mechanicName = mechanicSelect.selectedOptions[0]?.textContent || "";
 
     const j = await db.from("jobs").insert({
-      customer_id: c.data.id,
-      vehicle_id: vehicleId,
-      title: document.getElementById("kind").value,
-      description: document.getElementById("description").value,
-      mechanic_id: mechanicId,
-      mechanic_name: mechanicName,
-      estimated_price: document.getElementById("price").value || null
+      customer_id:c.data.id,
+      vehicle_id:vehicleId,
+      title:$("kind").value,
+      description:$("description").value.trim(),
+      mechanic_id:mechanicId,
+      mechanic_name:mechanicName,
+      estimated_price:$("price").value || null,
+      status:"Nová"
     });
 
     if(j.error){
-      msg.textContent = "Chyba zákazky: " + j.error.message;
+      msg.textContent = "Chyba zákazky: "+j.error.message;
       return;
     }
 
     msg.textContent = "Zákazka bola vytvorená.";
-
-    ["customer","phone","plate","car","price","description"].forEach(id=>{
-      document.getElementById(id).value = "";
-    });
-
+    ["customer","phone","plate","car","price","description"].forEach(id=>$(id).value="");
     await loadJobs();
-
   }catch(e){
-    msg.textContent = "Chyba: " + e.message;
+    msg.textContent = "Chyba: "+e.message;
   }
 }
 
 async function loadJobs(){
-  const box = document.getElementById("jobs");
+  const box = $("jobs");
   box.textContent = "Načítavam zákazky...";
 
+  const {data,error} = await db.from("jobs")
+    .select("*,customers(name,phone),vehicles(plate,brand)")
+    .order("created_at",{ascending:false});
+
+  if(error){
+    box.textContent = "Chyba načítania: "+error.message;
+    return;
+  }
+
+  box.replaceChildren();
+
+  if(!data || !data.length){
+    box.textContent = "Zatiaľ nemáš žiadne zákazky.";
+    return;
+  }
+
+  data.forEach(j=>{
+    const item = el("div",undefined,"job");
+    const title = el("b",j.customers?.name || "Zákazník");
+    const info = el("p",
+      (j.vehicles?.plate || "Bez EČV")+" • "+
+      (j.vehicles?.brand || "")+" • "+(j.title || ""));
+    info.className = "muted";
+    const status = el("p","Stav: "+(j.status || "Neuvedený"));
+    status.className = "tag";
+    const mechanic = el("small",
+      "Mechanik: "+(j.mechanic_name || "Nepriradený"));
+    const open = el("button","Otvoriť zákazku");
+    open.className = "primary";
+    open.onclick = ()=>openJob(j.id);
+
+    item.append(title,info,status,mechanic,open);
+    box.append(item);
+  });
+}
+
+function closeDetail(){
+  currentJob = null;
+  $("detailSection").classList.add("hidden");
+  $("listSection").classList.remove("hidden");
+}
+
+async function openJob(id){
+  $("listSection").classList.add("hidden");
+  $("detailSection").classList.remove("hidden");
+  $("jobDetail").textContent = "Načítavam detail zákazky...";
+
+  const {data,error} = await db.from("jobs")
+    .select("*,customers(id,name,phone,email),vehicles(id,plate,brand,model,vin)")
+    .eq("id",id)
+    .single();
+
+  if(error){
+    $("jobDetail").textContent = "Chyba: "+error.message;
+    return;
+  }
+
+  currentJob = data;
+  await renderDetail();
+}
+
+async function renderDetail(){
+  const box = $("jobDetail");
+  box.replaceChildren();
+
+  const j = currentJob;
+  box.append(el("h3",j.customers?.name || "Zákazník"));
+  box.append(el("p","Zákazka: "+(j.title || "Bez názvu")));
+  box.append(el("p","EČV: "+(j.vehicles?.plate || "Neuvedené")));
+  box.append(el("p","Vozidlo: "+(j.vehicles?.brand || "")+" "+(j.vehicles?.model || "")));
+  box.append(el("p","Telefón: "+(j.customers?.phone || "Neuvedený")));
+  box.append(el("p","Mechanik: "+(j.mechanic_name || "Nepriradený")));
+  box.append(el("p","Stav: "+(j.status || "Neuvedený")));
+  box.append(el("p","Odhad ceny: "+(j.estimated_price ?? "—")+" €"));
+  box.append(el("p","Popis: "+(j.description || "Bez popisu")));
+
+  if(role === "owner") renderOwnerEditor(box);
+  await renderWorkRecords(box);
+}
+
+function renderOwnerEditor(box){
+  const j = currentJob;
+  const section = el("div");
+  section.append(el("h3","Upraviť údaje zákazky"));
+
+  const customer = field(section,"Meno zákazníka",j.customers?.name);
+  const phone = field(section,"Telefón",j.customers?.phone);
+  const plate = field(section,"EČV",j.vehicles?.plate);
+  const car = field(section,"Značka vozidla",j.vehicles?.brand);
+  const model = field(section,"Model vozidla",j.vehicles?.model);
+  const title = field(section,"Druh opravy",j.title);
+  const description = field(section,"Popis opravy",j.description,"textarea");
+  const price = field(section,"Odhad ceny (€)",j.estimated_price,"number");
+  price.step = "0.01";
+  const status = field(section,"Stav zákazky",j.status || "Nová");
+
+  const save = el("button","Uložiť zmeny","primary");
+  const msg = el("p","");
+  msg.className = "muted";
+
+  save.onclick = async()=>{
+    if(!customer.value.trim()){
+      msg.textContent = "Meno zákazníka je povinné.";
+      return;
+    }
+
+    save.disabled = true;
+    msg.textContent = "Ukladám...";
+
+    try{
+      const customerUpdate = await db.from("customers")
+        .update({
+          name:customer.value.trim(),
+          phone:phone.value.trim() || null
+        })
+        .eq("id",j.customer_id);
+
+      if(customerUpdate.error) throw customerUpdate.error;
+
+      let vehicleId = j.vehicle_id;
+
+      if(vehicleId){
+        const vehicleUpdate = await db.from("vehicles")
+          .update({
+            plate:plate.value.trim() || null,
+            brand:car.value.trim() || null,
+            model:model.value.trim() || null
+          })
+          .eq("id",vehicleId);
+
+        if(vehicleUpdate.error) throw vehicleUpdate.error;
+      }else if(plate.value.trim() || car.value.trim() || model.value.trim()){
+        const vehicleInsert = await db.from("vehicles").insert({
+          customer_id:j.customer_id,
+          plate:plate.value.trim() || null,
+          brand:car.value.trim() || null,
+          model:model.value.trim() || null
+        }).select().single();
+
+        if(vehicleInsert.error) throw vehicleInsert.error;
+        vehicleId = vehicleInsert.data.id;
+      }
+
+      const jobUpdate = await db.from("jobs")
+        .update({
+          vehicle_id:vehicleId,
+          title:title.value.trim(),
+          description:description.value.trim(),
+          estimated_price:price.value === "" ? null : Number(price.value),
+          status:status.value.trim()
+        })
+        .eq("id",j.id);
+
+      if(jobUpdate.error) throw jobUpdate.error;
+
+      msg.textContent = "Zmeny boli uložené.";
+      await openJob(j.id);
+      await loadJobs();
+    }catch(e){
+      msg.textContent = "Chyba pri ukladaní: "+e.message;
+      save.disabled = false;
+    }
+  };
+
+  section.append(save,msg);
+  box.append(section);
+}
+
+async function renderWorkRecords(box){
+  const section = el("div");
+  section.append(el("h3","Pracovné záznamy"));
+
+  const {data,error} = await db.from("work_records")
+    .select("*")
+    .eq("job_id",currentJob.id)
+    .order("created_at",{ascending:true});
+
+  if(error){
+    section.append(el("p","Chyba načítania záznamov: "+error.message));
+    box.append(section);
+    return;
+  }
+
+  currentRecords = data || [];
+
+  if(!currentRecords.length){
+    section.append(el("p","Zatiaľ bez pracovných záznamov.","muted"));
+  }
+
+  currentRecords.forEach(record=>{
+    const card = el("div",undefined,"record");
+    card.append(el("small",
+      "Vytvorené: "+new Date(record.created_at).toLocaleString("sk-SK")));
+
+    const canEdit = role === "owner" || record.created_by === user.id;
+
+    if(canEdit){
+      const desc = field(card,"Popis práce",record.description,"textarea");
+      const hours = field(card,"Odpracované hodiny",record.hours,"number");
+      hours.step = "0.25";
+      const save = el("button","Uložiť záznam");
+      save.onclick = async()=>{
+        const result = await db.from("work_records")
+          .update({
+            description:desc.value.trim(),
+            hours:hours.value === "" ? null : Number(hours.value)
+          })
+          .eq("id",record.id);
+
+        if(result.error) alert("Chyba: "+result.error.message);
+        else{
+          alert("Záznam bol upravený.");
+          await openJob(currentJob.id);
+        }
+      };
+
+      const del = el("button","Vymazať záznam","danger");
+      del.onclick = async()=>{
+        if(!confirm("Naozaj chceš vymazať tento pracovný záznam?")) return;
+        const result = await db.from("work_records")
+          .delete().eq("id",record.id);
+        if(result.error) alert("Chyba: "+result.error.message);
+        else await openJob(currentJob.id);
+      };
+
+      card.append(desc,hours,save,del);
+    }else{
+      card.append(el("p",record.description || "Bez popisu"));
+      card.append(el("p","Hodiny: "+(record.hours ?? "—")));
+    }
+
+    section.append(card);
+  });
+
+  const add = el("div",undefined,"record");
+  add.append(el("h3","Pridať pracovný záznam"));
+  const newDesc = field(add,"Čo si vykonal?","","textarea");
+  const newHours = field(add,"Odpracované hodiny","","number");
+  newHours.step = "0.25";
+
+  const mic = el("button","🎙️ Diktovať");
+  mic.onclick = ()=>{
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR){
+      alert("Použi diktovanie na klávesnici Androidu.");
+      return;
+    }
+    const recognition = new SR();
+    recognition.lang = "sk-SK";
+    recognition.onresult = e=>{
+      newDesc.value += (newDesc.value ? " " : "")+e.results[0][0].transcript;
+    };
+    recognition.onerror = e=>alert("Diktovanie sa nepodarilo: "+e.error);
+    recognition.start();
+  };
+
+  const addButton = el("button","Uložiť nový pracovný záznam","primary");
+  addButton.onclick = async()=>{
+    if(!newDesc.value.trim()){
+      alert("Napíš vykonanú prácu.");
+      return;
+    }
+
+    addButton.disabled = true;
+    const result = await db.from("work_records").insert({
+      job_id:currentJob.id,
+      description:newDesc.value.trim(),
+      hours:newHours.value === "" ? null : Number(newHours.value)
+    });
+
+    if(result.error){
+      alert("Chyba pri ukladaní: "+result.error.message);
+      addButton.disabled = false;
+    }else{
+      await openJob(currentJob.id);
+    }
+  };
+
+  add.append(mic,addButton);
+  section.append(add);
+  box.append(section);
+}
+
+async function init(){
   try{
-    const {data,error} = await db
-      .from("jobs")
-      .select("*,customers(name,phone),vehicles(plate,brand)")
-      .order("created_at",{ascending:false});
+    if(!window.supabase){
+      message("loginmsg","Nepodarilo sa načítať Supabase.");
+      return;
+    }
+
+    db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+    const {data,error} = await db.auth.getSession();
 
     if(error){
-      box.textContent = "Chyba načítania zákaziek: " + error.message;
+      message("loginmsg","Chyba spojenia: "+error.message);
       return;
     }
 
-    box.innerHTML = "";
-
-    if(!data || !data.length){
-      box.textContent = "Zatiaľ nemáš žiadne zákazky.";
-      return;
+    if(data.session){
+      user = data.session.user;
+      await startApp();
     }
+  }catch(e){
+    message("loginmsg","Chyba spustenia: "+e.message);
+  }
+}
 
-    for(const j of data){
-      const el = document.createElement("div");
-      el.className = "job";
-
-      const title = document.createElement("b");
-      title.textContent = j.customers?.name || "Zákazník";
-
-      const info = document.createElement("p");
-      info.className = "muted";
-      info.textContent =
-        (j.vehicles?.plate || "") + " " +
-        (j.vehicles?.brand || "") + " • " + j.title;
-
-      const desc = document.createElement("p");
-      desc.textContent = j.description || "Bez popisu";
-
-      el.append(title,info,desc);
-
-      if(role === "owner"){
-        const mech = document.createElement("small");
-        mech.textContent = "Mechanik: " + (j.mechanic_name || "Nepriradený");
-
-        const price = document.createElement("p");
-        price.textContent = "Odhad: " + (j.estimated_price || "—") + " €";
-
-        el.append(mech,price);
-
-      }else{
-        const area = document.createElement("textarea");
-        area.placeholder = "Čo si na vozidle vykonal?";
-
-        const hours = document.createElement("input");
-        hours.type = "number";
-        hours.step = "0.25";
-        hours.placeholder = "Odpracované hodiny";
-
-        const save = document.createElement("button");
-        save.textContent = "Uložiť záznam práce";
-
-        save.onclick = async()=>{
-          if(!area.value.trim()){
-            alert("Napíš vykonanú prácu.");
-            return;
-          }
-
-          const r = await db.from("work_records").insert({
-            job_id: j.id,
-            description: area.value,
-            hours: hours.value || null
-          });
-
-          alert(r.error ? "Chyba: " + r.error.message : "Záznam uložený.");
-        };
-
-        const mic = document.createElement("button");
-        mic.textContent = "🎙️ Diktovať";
-
-        mic.onclick = ()=>{
-          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-          if(!SR){
-            alert("Použi diktovanie na klávesnici Androidu.");
-            return;
-          }
-
-          const rec = new SR();
+init();
+</script>
+</body>
+</html>
+    const rec = new SR();
           rec.lang = "sk-SK";
           rec.onresult = e=>{
             area.value += e.results[0][0].transcript;
